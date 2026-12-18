@@ -1,33 +1,11 @@
-import os
-
-from dotenv import load_dotenv
-from google import genai
-from google.genai import types
-from google.genai import errors
+from typing import Optional, TypeVar
 
 from pydantic import BaseModel
 
-
-load_dotenv()
-
-
-GEMINI_API_KEY = os.getenv(
-    "GEMINI_API_KEY"
-)
+from app.services.llm_providers.provider_factory import get_llm_provider
 
 
-if not GEMINI_API_KEY:
-    raise ValueError(
-        "GEMINI_API_KEY is missing from .env"
-    )
-
-
-client = genai.Client(
-    api_key=GEMINI_API_KEY
-)
-
-
-MODEL_NAME = "gemini-2.5-flash"
+T = TypeVar("T", bound=BaseModel)
 
 
 # =========================================================
@@ -35,26 +13,14 @@ MODEL_NAME = "gemini-2.5-flash"
 # =========================================================
 
 def generate_answer(
-    prompt: str
+    prompt: str,
+    provider_name: Optional[str] = None,
 ) -> str:
-
-    try:
-
-        response = client.models.generate_content(
-            model=MODEL_NAME,
-            contents=prompt
-        )
-
-        if response.text:
-            return response.text.strip()
-
-        return "No answer was generated."
-
-    except errors.ServerError as error:
-
-        raise RuntimeError(
-            f"Gemini service unavailable: {str(error)}"
-        )
+    """
+    Generate a plain-text response using the configured LLM provider.
+    """
+    provider = get_llm_provider(provider_name=provider_name)
+    return provider.generate_answer(prompt)
 
 
 # =========================================================
@@ -63,41 +29,15 @@ def generate_answer(
 
 def generate_structured_answer(
     prompt: str,
-    response_schema: type[BaseModel]
-):
+    response_schema: type[T],
+    provider_name: Optional[str] = None,
+) -> T:
     """
-    Generate structured JSON output using
-    a Pydantic response schema.
+    Generate structured JSON output using a Pydantic response schema
+    via the configured LLM provider.
     """
-
-    try:
-
-        response = client.models.generate_content(
-            model=MODEL_NAME,
-            contents=prompt,
-            config=types.GenerateContentConfig(
-                response_mime_type="application/json",
-                response_schema=response_schema,
-                temperature=0.1
-            )
-        )
-
-        # Preferred method
-        if response.parsed:
-            return response.parsed
-
-        # Fallback
-        if response.text:
-            return response_schema.model_validate_json(
-                response.text
-            )
-
-        raise RuntimeError(
-            "Gemini returned an empty response."
-        )
-
-    except errors.ServerError as error:
-
-        raise RuntimeError(
-            f"Gemini service unavailable: {str(error)}"
-        )
+    provider = get_llm_provider(provider_name=provider_name)
+    return provider.generate_structured_answer(
+        prompt=prompt,
+        response_schema=response_schema,
+    )

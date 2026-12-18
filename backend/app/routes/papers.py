@@ -10,7 +10,6 @@ from sqlalchemy.orm import Session
 from pathlib import Path
 
 import shutil
-import pymupdf
 
 from app.database.database import get_db
 from app.database.models import (Paper, PaperAnalysis)
@@ -27,6 +26,7 @@ from app.services.rag_service import (
 
 from app.services.pdf_service import (
     extract_text_from_pdf,
+    get_pdf_page_count,
     save_extracted_text
 )
 
@@ -177,15 +177,9 @@ async def upload_paper_pdf(
         )
 
         # Count pages
-        document = pymupdf.open(
+        pages_processed = get_pdf_page_count(
             str(pdf_path)
         )
-
-        pages_processed = len(
-            document
-        )
-
-        document.close()
 
         # Save extracted text
         text_filename = (
