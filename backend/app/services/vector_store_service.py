@@ -51,7 +51,7 @@ def store_chunks(chunks: list[dict]):
             str(chunk["chunk_id"])
         )
 
-        metadatas.append({
+        metadata = {
             "paper_id": int(
                 chunk["paper_id"]
             ),
@@ -61,7 +61,13 @@ def store_chunks(chunks: list[dict]):
             "chunk_id": str(
                 chunk["chunk_id"]
             )
-        })
+        }
+        if chunk.get("section"):
+            metadata["section"] = str(chunk["section"])
+        if "has_table" in chunk:
+            metadata["has_table"] = bool(chunk["has_table"])
+
+        metadatas.append(metadata)
 
     # Generate embeddings
     embeddings = generate_embeddings(
@@ -193,6 +199,12 @@ def search_chunks(
                     "page_number"
                 ],
 
+            "section":
+                metadatas[0][i].get("section"),
+
+            "has_table":
+                bool(metadatas[0][i].get("has_table", False)),
+
             "text":
                 documents[0][i],
 
@@ -240,6 +252,53 @@ def get_paper_vector_count(
             []
         )
     )
+
+
+# =========================================================
+# RETRIEVE ALL PAPER CHUNKS
+# =========================================================
+
+def _chunk_sort_key(item: dict) -> tuple[int, int, str]:
+    chunk_id = str(item.get("chunk_id") or "")
+    tail_num = 0
+    if "_C" in chunk_id:
+        try:
+            tail_num = int(chunk_id.rsplit("_C", 1)[1])
+        except ValueError:
+            tail_num = 0
+    return (int(item.get("page_number") or 0), tail_num, chunk_id)
+
+
+def get_paper_chunks(paper_id: int) -> list[dict]:
+    """
+    Retrieve all stored chunks and metadata for a specific paper,
+    ordered by page number and chunk sequence.
+    """
+
+    results = collection.get(
+        where={"paper_id": int(paper_id)},
+        include=["documents", "metadatas"],
+    )
+    ids = results.get("ids") or []
+    documents = results.get("documents") or []
+    metadatas = results.get("metadatas") or []
+
+    chunks: list[dict] = []
+    for idx, chunk_id in enumerate(ids):
+        meta = metadatas[idx] if idx < len(metadatas) and metadatas[idx] else {}
+        doc = documents[idx] if idx < len(documents) else ""
+        chunks.append({
+            "chunk_id": str(meta.get("chunk_id") or chunk_id),
+            "paper_id": int(meta.get("paper_id") or paper_id),
+            "page_number": int(meta.get("page_number") or 0),
+            "section": meta.get("section"),
+            "has_table": bool(meta.get("has_table", False)),
+            "text": doc,
+            "distance": 0.5,
+        })
+
+    chunks.sort(key=_chunk_sort_key)
+    return chunks
 
 
 # =========================================================

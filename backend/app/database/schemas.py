@@ -90,3 +90,68 @@ class VerificationRequest(BaseModel):
         if not (self.verify_agent2 or self.verify_agent3 or self.verify_agent4):
             raise ValueError("At least one agent verification scope is required")
         return self
+
+
+class ResearchWorkflowCreateRequest(BaseModel):
+    research_topic: str = Field(min_length=2, max_length=500)
+    limit: int = Field(default=10, ge=1, le=50)
+    from_year: Optional[int] = Field(default=None, ge=1000, le=3000)
+    to_year: Optional[int] = Field(default=None, ge=1000, le=3000)
+    selected_paper_ids: list[int] = Field(default_factory=list, max_length=20)
+    run_search: bool = True
+    auto_select_top_n: Optional[int] = Field(default=None, ge=1, le=20)
+    auto_run: bool = False
+    pause_on_missing_pdf: bool = True
+    execute_async: bool = False
+
+    @field_validator("research_topic")
+    @classmethod
+    def require_non_blank_topic(cls, value: str) -> str:
+        cleaned = value.strip()
+        if len(cleaned) < 2:
+            raise ValueError("research_topic must be at least 2 characters")
+        return cleaned
+
+    @field_validator("selected_paper_ids")
+    @classmethod
+    def require_unique_selected_paper_ids(cls, value: list[int]) -> list[int]:
+        if len(value) != len(set(value)):
+            raise ValueError("selected_paper_ids must be unique")
+        return value
+
+    @model_validator(mode="after")
+    def validate_year_range(self):
+        if (
+            self.from_year is not None
+            and self.to_year is not None
+            and self.from_year > self.to_year
+        ):
+            raise ValueError("from_year cannot be greater than to_year")
+        return self
+
+
+class WorkflowPaperSelectionRequest(BaseModel):
+    selected_result_ids: list[str] = Field(default_factory=list, max_length=50)
+    existing_paper_ids: list[int] = Field(default_factory=list, max_length=50)
+    papers: list[LiteratureImportItem] = Field(default_factory=list, max_length=50)
+    auto_run: bool = True
+    pause_on_missing_pdf: bool = True
+    execute_async: bool = False
+
+    @model_validator(mode="after")
+    def require_at_least_one_selection(self):
+        if not (
+            self.selected_result_ids
+            or self.existing_paper_ids
+            or self.papers
+        ):
+            raise ValueError(
+                "Provide at least one of selected_result_ids, "
+                "existing_paper_ids, or papers"
+            )
+        return self
+
+
+class WorkflowResumeRequest(BaseModel):
+    skip_missing_pdfs: bool = False
+    execute_async: bool = False
